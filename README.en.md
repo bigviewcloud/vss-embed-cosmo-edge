@@ -1,6 +1,6 @@
 # vss-embed-cosmo-edge
 
-[简体中文](README.md) · **English** · [Apache-2.0 open-source license](LICENSE)
+[简体中文](README.md) · **English**
 
 This patch adds **VSS** as a source type under Video Access in CosmoEdge. The demo uses one outdoor camera managed by BigView VSS. The same CosmoEdge channel plays the original stream, runs live vehicle detection, and provides frames for image analysis.
 

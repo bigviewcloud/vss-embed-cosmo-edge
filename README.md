@@ -1,6 +1,6 @@
 # vss-embed-cosmo-edge
 
-**简体中文** · [English](README.en.md) · [Apache-2.0 开源许可证](LICENSE)
+**简体中文** · [English](README.en.md)
 
 本补丁为 CosmoEdge 的「视频接入」增加 **VSS** 类型。演示使用大视景 VSS 管理的一台室外球机，在同一个 CosmoEdge 通道里完成原画播放、实时车辆检测和抓图分析。
 
