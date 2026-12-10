@@ -4,7 +4,7 @@
 
 本补丁为 CosmoEdge 的「视频接入」增加 **VSS** 类型。演示使用大视景 VSS 管理的一台室外球机，在同一个 CosmoEdge 通道里完成原画播放、实时车辆检测和抓图分析。
 
-[了解大视景 VSS](#vss-提供什么) · [体验流程](#体验流程) · [安装与配置](#安装与配置) · [下载 0.1.1 离线补丁](downloads/bigview-vss-access-0.1.1-cosmoedge-1.2.0-linux-amd64.tar.gz?raw=true) · [接入源码](src/)
+[了解大视景 VSS](#vss-提供什么) · [体验流程](#体验流程) · [安装与配置](#安装与配置) · [下载 0.1.1 离线补丁](https://github.com/bigviewcloud/vss-embed-cosmo-edge/releases/download/v0.1.1/bigview-vss-access-0.1.1-cosmoedge-1.2.0-linux-amd64.tar.gz) · [接入源码](src/)
 
 ## VSS 提供什么
 
@@ -79,7 +79,7 @@ cd bigview-vss-access-0.1.1-cosmoedge-1.2.0-linux-amd64
 install -m 600 sites.example.json sites.json
 ```
 
-将校验文件和压缩包下载到同一目录后，可运行 `sha256sum -c SHA256SUMS` 校验文件。[SHA256SUMS](downloads/SHA256SUMS?raw=true)
+将校验文件和压缩包下载到同一目录后，可运行 `sha256sum -c SHA256SUMS` 校验文件。[SHA256SUMS](https://github.com/bigviewcloud/vss-embed-cosmo-edge/releases/download/v0.1.1/SHA256SUMS)
 
 ### 2. 换成自己的 VSS
 

@@ -4,7 +4,7 @@
 
 This patch adds **VSS** as a source type under Video Access in CosmoEdge. The demo uses one outdoor camera managed by BigView VSS. The same CosmoEdge channel plays the original stream, runs live vehicle detection, and provides frames for image analysis.
 
-[What BigView VSS provides](#what-bigview-vss-provides) · [Try the integration](#try-the-integration) · [Install and configure](#install-and-configure) · [Download the 0.1.1 offline patch](downloads/bigview-vss-access-0.1.1-cosmoedge-1.2.0-linux-amd64.tar.gz?raw=true) · [Source code](src/)
+[What BigView VSS provides](#what-bigview-vss-provides) · [Try the integration](#try-the-integration) · [Install and configure](#install-and-configure) · [Download the 0.1.1 offline patch](https://github.com/bigviewcloud/vss-embed-cosmo-edge/releases/download/v0.1.1/bigview-vss-access-0.1.1-cosmoedge-1.2.0-linux-amd64.tar.gz) · [Source code](src/)
 
 ## What BigView VSS provides
 
@@ -73,7 +73,7 @@ The patch supports the **CosmoEdge v1.2.0 Linux x86-64 Docker Compose build**. T
 
 Choose a persistent directory on the Docker host. The container mounts the patch files from this directory after installation.
 
-To verify the archive, download the checksum file to the same directory and run `sha256sum -c SHA256SUMS`. [SHA256SUMS](downloads/SHA256SUMS?raw=true)
+To verify the archive, download the checksum file to the same directory and run `sha256sum -c SHA256SUMS`. [SHA256SUMS](https://github.com/bigviewcloud/vss-embed-cosmo-edge/releases/download/v0.1.1/SHA256SUMS)
 
 ```bash
 tar -xzf bigview-vss-access-0.1.1-cosmoedge-1.2.0-linux-amd64.tar.gz
