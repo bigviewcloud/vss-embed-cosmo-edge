@@ -1,0 +1,13 @@
+BigView VSS Access for CosmoEdge
+
+This project adds BigView VSS video access to CosmoEdge v1.2.0.
+The integration source is provided under the Apache License, Version 2.0.
+
+CosmoEdge
+Copyright 2026 CosmoEdge Contributors
+https://github.com/cosmo-wander-ai/cosmo-edge
+
+The upstream CosmoEdge NOTICE is reproduced in licenses/cosmoedge/NOTICE.
+The offline installer includes the BigView VSS Web Playback SDK.
+Bundled components retain their respective licenses and notices. See the
+licenses directory in the offline installer for its third-party notices.

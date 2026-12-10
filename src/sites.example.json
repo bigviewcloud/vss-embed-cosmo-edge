@@ -1,0 +1,13 @@
+{
+  "sites": [
+    {
+      "id": "office",
+      "name": "办公区 VSS",
+      "stdMedia": "https://stdmedia.example.com",
+      "mediaManager": "https://mediamanager.example.com",
+      "webSocket": "",
+      "authHeader": "bv-api-key",
+      "credential": "替换为此平台的服务凭据"
+    }
+  ]
+}

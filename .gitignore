@@ -1,0 +1,7 @@
+sites.json
+__pycache__/
+*.pyc
+vss-access
+.vss-access-install.json
+vss-access.compose.json
+nginx.generated.conf

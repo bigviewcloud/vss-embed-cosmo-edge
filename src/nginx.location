@@ -1,0 +1,17 @@
+    location ^~ /vss-access/socket/ {
+        access_log off;
+        proxy_pass http://127.0.0.1:18143;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $http_host;
+        proxy_read_timeout 3600s;
+        proxy_buffering off;
+    }
+
+    location ^~ /vss-access/api/ {
+        proxy_pass http://127.0.0.1:18143;
+        proxy_set_header Host $http_host;
+        client_max_body_size 8k;
+        add_header Cache-Control "no-store" always;
+    }

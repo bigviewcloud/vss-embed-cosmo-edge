@@ -1,0 +1,198 @@
+--- a/src/service/camera/impl/CameraDeviceCrud.cc
++++ b/src/service/camera/impl/CameraDeviceCrud.cc
+@@ -68,7 +68,7 @@
+     if (channel_type == MsgCameraType::MsgCameraTypeLive ||
+         channel_type == MsgCameraType::MsgCameraTypeOnvif ||
+         channel_type == MsgCameraType::MsgCameraTypeUsb ||
+-        channel_type == MsgCameraType::MsgCameraTypeGb28181) {
++        channel_type == MsgCameraType::MsgCameraTypeGb28181 || channel_type == MsgCameraType::MsgCameraTypeVss) {
+         if (is_demux_error) {
+             return static_cast<int>(CameraTaskStatus::kAbnormal);
+         }
+@@ -110,6 +110,8 @@
+                 oss << "LX";
+             } else if (MsgCameraType::MsgCameraTypeUsb == config.channelType) {
+                 oss << "US";
++            } else if (MsgCameraType::MsgCameraTypeVss == config.channelType) {
++                oss << "VS";
+             } else if (MsgCameraType::MsgCameraTypeGb28181 == config.channelType) {
+                 oss << "GB";
+             } else {
+@@ -179,7 +181,13 @@
+         return util::ErrorEnum::CameraNotExist;
+     }
+     camera->WaitForSwitchThread();
+-    const auto source_type  = static_cast<MsgCameraType>(camera->channelType);
++    auto source_type = static_cast<MsgCameraType>(camera->channelType);
++    // A saved RTSP channel can be rebound to a VSS device while retaining its ID and task history.
++    if ((source_type == MsgCameraType::MsgCameraTypeLive && config.channelType == MsgCameraType::MsgCameraTypeVss) ||
++        (source_type == MsgCameraType::MsgCameraTypeVss && config.channelType == MsgCameraType::MsgCameraTypeLive &&
++         config.url.rfind("rtsp://", 0) == 0)) {
++        source_type = config.channelType;
++    }
+     std::string logical_url = camera->url;
+     std::string media_url   = camera->channel_url_;
+     if (source_type != MsgCameraType::MsgCameraTypeLocalVideo) {
+@@ -194,6 +202,7 @@
+     {
+         std::lock_guard<std::shared_mutex> lock(mtx_);
+ 
++        camera->channelType    = static_cast<int>(source_type);
+         camera->videoChannelId = config.videoChannelId;
+         camera->channelCode    = config.channelCode;
+         camera->channelName    = config.channelName;
+--- a/src/service/camera/impl/CameraServiceImpl.cc
++++ b/src/service/camera/impl/CameraServiceImpl.cc
+@@ -70,6 +70,29 @@
+ 
+ namespace {
+ 
++    // Check the actual VSS device state without starting a media session for that device.
++    bool CheckVssDevice(const std::string& logical, std::string& reason) {
++        if (logical.rfind("vss://", 0) != 0) return false;
++        const auto endpoint = "http://127.0.0.1:18143/internal/status/" + logical.substr(6);
++        std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), curl_easy_cleanup);
++        reason = "connection_failed";
++        if (!curl) return false;
++        curl_easy_setopt(curl.get(), CURLOPT_URL, endpoint.c_str());
++        curl_easy_setopt(curl.get(), CURLOPT_PROXY, "");
++        curl_easy_setopt(curl.get(), CURLOPT_NOBODY, 1L);
++        curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT_MS, 2500L);
++        curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
++        if (curl_easy_perform(curl.get()) != CURLE_OK) return false;
++        long status = 0;
++        curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
++        if (status != 204) {
++            if (status == 404) reason = "source_not_found";
++            return false;
++        }
++        reason.clear();
++        return true;
++    }
++
+     // Device reachability must not depend on an active preview/demux session.
+     // CONNECT_ONLY handles hostnames/IPv6 and HTTPS without sending credentials,
+     // SOAP requests or starting a video stream. Match the existing TCP probe budget.
+@@ -315,6 +338,13 @@
+ 
+ bool CameraServiceImpl::ResolveSourceUrl(MsgCameraType sourceType, const std::string& source,
+                                          std::string& logicalUrl, std::string& mediaUrl) const {
++    if (sourceType == MsgCameraType::MsgCameraTypeVss) {
++        static const std::regex binding(R"(^vss://[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,80}/[A-Za-z0-9_-]{1,80}/[12]$)");
++        if (source.size() > 240 || !std::regex_match(source, binding)) return false;
++        logicalUrl = source;
++        mediaUrl = "rtsp://127.0.0.1:18554/vss/" + source.substr(6);
++        return true;
++    }
+     if (sourceType == MsgCameraType::MsgCameraTypeOnvif) {
+         auto& registry = ServiceRegistry::Instance();
+         if (!registry.Has<IOnvifService>() || registry.Get<IOnvifService>().Revision(source) == 0)
+@@ -825,6 +855,8 @@
+                 }
+             }
+         }
++    } else if (type == MsgCameraType::MsgCameraTypeVss) {
++        connected = CheckVssDevice(logical_source, reason);
+     } else if (type == MsgCameraType::MsgCameraTypeGb28181) {
+         connected = ServiceRegistry::Instance().Get<IGb28181SourceService>().IsStreamActive(logical_source);
+     } else {
+--- a/src/util/dto/CameraMsgTypes.h
++++ b/src/util/dto/CameraMsgTypes.h
+@@ -64,6 +64,8 @@
+     ,
+     MsgCameraTypeGb28181 = 7  // GB/T 28181 device, media is bridged through local SRS
+     ,
++    MsgCameraTypeVss = 8  // BigView VSS device bound to an on-demand StdMedia session
++    ,
+     MsgCameraTypeMax  //
+ };
+ 
+--- a/src/media/VideoFrameProcCpu.cc
++++ b/src/media/VideoFrameProcCpu.cc
+@@ -431,8 +431,10 @@
+         auto src_w = static_cast<int>(src->GetWidth());
+         auto src_h = static_cast<int>(src->GetHeight());
+ 
++        // Accurate rounding avoids corrupted I420 samples in the bundled x86 scaler.
+         auto* sws_ctx = sws_getContext(src_w, src_h, AV_PIX_FMT_YUV420P, dst_width, dst_height,
+-                                       AV_PIX_FMT_YUV420P, SWS_BILINEAR, nullptr, nullptr, nullptr);
++                                       AV_PIX_FMT_YUV420P, SWS_BILINEAR | SWS_ACCURATE_RND, nullptr, nullptr,
++                                       nullptr);
+         if (!sws_ctx) {
+             LOG_ERRO("{}", "Resize() - sws_getContext failed");
+             return nullptr;
+@@ -448,16 +450,21 @@
+         auto* src_data = src->GetData();
+         auto* dst_data = result->GetData();
+ 
+-        uint8_t* src_planes[3] = {src_data, src_data + src_w * src_h, src_data + src_w * src_h * 5 / 4};
+-        int src_strides[3]     = {src_w, src_w / 2, src_w / 2};
+-
+-        uint8_t* dst_planes[3] = {dst_data, dst_data + dst_width * dst_height,
+-                                  dst_data + dst_width * dst_height * 5 / 4};
+-        int dst_strides[3]     = {dst_width, dst_width / 2, dst_width / 2};
+-
+-        sws_scale(sws_ctx, src_planes, src_strides, 0, src_h, dst_planes, dst_strides);
++        const uint8_t* src_planes[4] = {src_data, src_data + src_w * src_h, src_data + src_w * src_h * 5 / 4,
++                                        nullptr};
++        int src_strides[4]           = {src_w, src_w / 2, src_w / 2, 0};
++
++        uint8_t* dst_planes[4] = {dst_data, dst_data + dst_width * dst_height,
++                                  dst_data + dst_width * dst_height * 5 / 4, nullptr};
++        int dst_strides[4]     = {dst_width, dst_width / 2, dst_width / 2, 0};
++
++        const int rows_written = sws_scale(sws_ctx, src_planes, src_strides, 0, src_h, dst_planes, dst_strides);
+         sws_freeContext(sws_ctx);
+ 
++        if (rows_written != dst_height) {
++            LOG_ERRO("Resize() - wrote {} of {} output rows", rows_written, dst_height);
++            return nullptr;
++        }
+         return result;
+     }
+ 
+--- a/test/test_video_frame_service_impl.cc
++++ b/test/test_video_frame_service_impl.cc
+@@ -146,6 +146,42 @@
+     REQUIRE_FALSE(maximum_quality.empty());
+     CHECK(sut.EncodeJpeg(frame, 0) == minimum_quality);
+     CHECK(sut.EncodeJpeg(frame, 101) == maximum_quality);
++}
++
++TEST_CASE("CPU main-stream resize preserves I420 color planes", "[VideoFrameService][main-stream-resize]") {
++    constexpr int width         = 2560;
++    constexpr int height        = 1440;
++    constexpr int output_width  = 1920;
++    constexpr int output_height = 1088;
++    constexpr int source_luma   = width * height;
++    constexpr int output_luma   = output_width * output_height;
++    cosmo::mem::MemoryPoolMng memory_pool(std::make_unique<cosmo::mem::AllocatorCpu>(),
++                                          {source_luma * 3 / 2, output_luma * 3 / 2});
++    cosmo::mem::SetMemoryPoolContext(&memory_pool);
++    struct ContextReset {
++        ~ContextReset() {
++            cosmo::mem::SetMemoryPoolContext(nullptr);
++        }
++    } context_reset;
++    VideoFrameServiceFixture fixture;
++    auto frame = std::make_shared<cosmo::media::VideoFrame>(width, height, cosmo::media::PixelFormat::PIXEL_I420);
++    REQUIRE(frame->Active());
++    auto* pixels = frame->GetData();
++    REQUIRE(pixels);
++    std::fill_n(pixels, source_luma, 100);
++    std::fill_n(pixels + source_luma, source_luma / 4, 91);
++    std::fill_n(pixels + source_luma * 5 / 4, source_luma / 4, 154);
++
++    auto output = fixture.Service().Resize(frame, output_height, output_width);
++    REQUIRE(output);
++    REQUIRE(output->Active());
++    CHECK(output->GetWidth() == output_width);
++    CHECK(output->GetHeight() == output_height);
++    const auto* data = output->GetData();
++    REQUIRE(data);
++    CHECK(std::all_of(data, data + output_luma, [](uint8_t value) { return value == 100; }));
++    CHECK(std::all_of(data + output_luma, data + output_luma * 5 / 4, [](uint8_t value) { return value == 91; }));
++    CHECK(std::all_of(data + output_luma * 5 / 4, data + output_luma * 3 / 2, [](uint8_t value) { return value == 154; }));
+ }
+ 
+ TEST_CASE("CPU scalar preview resize preserves neutral I420 planes", "[VideoFrameService][.cpu-scalar]") {

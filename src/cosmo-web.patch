@@ -1,0 +1,139 @@
+--- a/src/web/src/views/box/bigScreen/warnningScreen/index.vue
++++ b/src/web/src/views/box/bigScreen/warnningScreen/index.vue
+@@ -130,7 +130,7 @@
+           <div class="video-wall" :class="'grid-' + screenType">
+             <!-- 当screenType为1时，只渲染当前选中的窗口 -->
+             <div v-if="screenType === 1" class="video-item video-active video-one">
+-              <flv v-if="playedCameraList[currentSelectedIndex].id" v-model:fitMode="windowFitModes[currentSelectedIndex]" :channelId="playedCameraList[currentSelectedIndex].id" :runAlgorithmId="playedCameraList[currentSelectedIndex].runAlgorithmId" :taskList="playedCameraList[currentSelectedIndex].taskList" :cameraName="playedCameraList[currentSelectedIndex].name" :index="currentSelectedIndex" :isFullScreen="isVideoFullScreen" @runAlgorithmIdChange="handleRunAlgorithmIdChange" @stop="handleCameraClose" @fullScreen="handleVideoFullScreen(currentSelectedIndex)"></flv>
++              <component :is="playerFor(playedCameraList[currentSelectedIndex])" v-if="playedCameraList[currentSelectedIndex].id" v-model:fitMode="windowFitModes[currentSelectedIndex]" :channelId="playedCameraList[currentSelectedIndex].id" :runAlgorithmId="playedCameraList[currentSelectedIndex].runAlgorithmId" :taskList="playedCameraList[currentSelectedIndex].taskList" :cameraName="playedCameraList[currentSelectedIndex].name" :index="currentSelectedIndex" :isFullScreen="isVideoFullScreen" @runAlgorithmIdChange="handleRunAlgorithmIdChange" @stop="handleCameraClose" @fullScreen="handleVideoFullScreen(currentSelectedIndex)" />
+               <div class="no-camera" v-else>
+                 <el-icon class="empty-camera-icon" aria-hidden="true"><VideoCamera /></el-icon>
+                 <span>{{ t('event.noVideoSignal') }}</span>
+@@ -138,7 +138,7 @@
+             </div>
+             <!-- 当screenType为4时，渲染所有四个窗口 -->
+             <div v-else v-for="(n,cameraIndex) in screenType" :key="n" class="video-item" :class="{'video-active': cameraIndex === currentSelectedIndex, 'video-one': (cameraIndex === currentSelectedIndex) && (isVideoFullScreen !== null)}" @click="currentSelectedIndex = cameraIndex">
+-              <flv v-if="playedCameraList[cameraIndex].id" v-model:fitMode="windowFitModes[cameraIndex]" :channelId="playedCameraList[cameraIndex].id" :runAlgorithmId="playedCameraList[cameraIndex].runAlgorithmId" :taskList="playedCameraList[cameraIndex].taskList" :cameraName="playedCameraList[cameraIndex].name" :index="cameraIndex" :isFullScreen="(cameraIndex === currentSelectedIndex) ? isVideoFullScreen : null" @runAlgorithmIdChange="handleRunAlgorithmIdChange" @stop="handleCameraClose" @fullScreen="handleVideoFullScreen(cameraIndex)"></flv>
++              <component :is="playerFor(playedCameraList[cameraIndex])" v-if="playedCameraList[cameraIndex].id" v-model:fitMode="windowFitModes[cameraIndex]" :channelId="playedCameraList[cameraIndex].id" :runAlgorithmId="playedCameraList[cameraIndex].runAlgorithmId" :taskList="playedCameraList[cameraIndex].taskList" :cameraName="playedCameraList[cameraIndex].name" :index="cameraIndex" :isFullScreen="(cameraIndex === currentSelectedIndex) ? isVideoFullScreen : null" @runAlgorithmIdChange="handleRunAlgorithmIdChange" @stop="handleCameraClose" @fullScreen="handleVideoFullScreen(cameraIndex)" />
+               <div class="no-camera" v-else>
+                 <el-icon class="empty-camera-icon" aria-hidden="true"><VideoCamera /></el-icon>
+                 <span>{{ t('event.noVideoSignal') }}</span>
+@@ -273,6 +273,9 @@
+ import beepOgg from '@/assets/beep.ogg'
+ import { Search, Setting, FullScreen, Back, Refresh, ArrowLeft, ArrowRight, VideoCamera, Monitor, Bell } from '@element-plus/icons-vue'
+ import flv from '../components/flvVideo.vue'
++import VssRawPlayer from '@/vss-access/VssRawPlayer.vue'
++const vssChannels = ref(new Set())
++const playerFor = camera => vssChannels.value.has(camera.id) && !camera.runAlgorithmId ? VssRawPlayer : flv
+ import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
+ import DetailDialog from '../components/detailDialog.vue'
+ import CaptureDialog from '../components/captureDialog.vue'
+@@ -658,6 +661,7 @@
+         taskList: taskList
+       }
+     })
++    vssChannels.value = new Set(childCameras.filter(c => c.channelType === 8).map(c => c.id))
+     camearList.value = [
+       {
+         id: -1,
+--- a/src/web/src/views/gam/imageAnalysis/index.vue
++++ b/src/web/src/views/gam/imageAnalysis/index.vue
+@@ -31,6 +31,7 @@
+             :value="item.algorithmId"
+           />
+         </el-select>
++        <VssSnapshot v-if="!pairMode" :disabled="analyzing" @frame="handleFileChange" />
+         <el-upload
+           v-if="!pairMode"
+           ref="uploadRef"
+@@ -286,6 +287,7 @@
+ import { filterPictureLibraryParams, isPairPictureWorkflow } from '@/views/gam/countManagement/arrangeDetail/flow/nodeState'
+ import LibraryMatchResults from './LibraryMatchResults.vue'
+ import VlmResults from '@/components/VlmResults.vue'
++import VssSnapshot from '@/vss-access/VssSnapshot.vue'
+ import PairComparisonPanel from './PairComparisonPanel.vue'
+ import { normalizeApiError } from '@/utils/apiError'
+ import { drawTargetGeometry } from '@/utils/targetGeometry'
+--- a/src/web/src/views/gam/taskManager/index.vue
++++ b/src/web/src/views/gam/taskManager/index.vue
+@@ -134,13 +134,16 @@
+           <el-input class="form-item-content" v-model="channelForm.videoChannelId" autocomplete="off" size="small" disabled />
+         </el-form-item>
+         <el-form-item :label="t('glossary.accessType') + localeColon" prop="channelType">
+-          <el-select id="onboarding-channel-type" popper-class="onboarding-type-popper" class="form-item-content" v-model="channelForm.channelType" :disabled="channelDialogMode === 'edit'" :placeholder="t('placeholder.select', { field: t('glossary.accessType') })" size="small" @change="channelTypeChange">
++          <el-select id="onboarding-channel-type" popper-class="onboarding-type-popper" class="form-item-content" v-model="channelForm.channelType" :disabled="channelDialogMode === 'edit' && ![0, 8].includes(originalType)" :placeholder="t('placeholder.select', { field: t('glossary.accessType') })" size="small" @change="channelTypeChange">
+             <el-option label="RTSP" :value="0"></el-option>
++            <el-option label="VSS" :value="8"></el-option>
++            <template v-if="channelDialogMode !== 'edit' || ![0, 8].includes(originalType)">
+             <el-option label="ONVIF" :value="2"></el-option>
+             <el-option label="HLS" :value="1"></el-option>
+             <el-option label="GB28181" :value="7"></el-option>
+             <el-option :label="t('glossary.usbCamera')" :value="6"></el-option>
+             <el-option :label="t('glossary.offlineVideo')" :value="3"></el-option>
++            </template>
+           </el-select>
+         </el-form-item>
+         <el-form-item :label="t('field.channelName') + localeColon" prop="channelName">
+@@ -165,7 +168,8 @@
+         <el-form-item :label="t('gbAccess.channelId') + localeColon" prop="gbDeviceId" v-if="channelForm.channelType === 7">
+           <el-input class="form-item-content" v-model.trim="channelForm.gbDeviceId" autocomplete="off" size="small" />
+         </el-form-item>
+-        <el-form-item :label="t('field.address') + localeColon" prop="url" v-if="channelForm.channelType !== 3 && channelForm.channelType !== 6 && channelForm.channelType !== 7">
++        <VssBinding v-if="channelForm.channelType === 8" v-model="channelForm.url" @device-name="name => { if (!channelForm.channelName) channelForm.channelName = name.slice(0, 32) }" />
++        <el-form-item :label="t('field.address') + localeColon" prop="url" v-if="![3, 6, 7, 8].includes(channelForm.channelType)">
+           <el-input class="form-item-content" v-model="channelForm.url" autocomplete="off" size="small" />
+         </el-form-item>
+         <!-- 离线视频类型 -->
+@@ -227,6 +231,8 @@
+ import defaultImage from '@/assets/CatchPhoto.png'
+ import OnvifDialog from './components/OnvifDialog.vue'
+ import Gb28181Dialog from './components/Gb28181Dialog.vue'
++import VssBinding from '@/vss-access/VssBinding.vue'
++const originalType = ref(0)
+ const gb28181Dialog = ref()
+ const onvifDialog = ref()
+ 
+@@ -351,6 +357,8 @@
+ 
+ const channelTypeLabel = (value) => {
+   switch (value) {
++    case 8:
++      return 'VSS'
+     case 0:
+       return 'RTSP'
+     case 1:
+@@ -369,6 +377,9 @@
+ }
+ 
+ function validateURL(rule, value, callback) {
++  if (channelForm.channelType === 8) {
++    return callback(/^vss:\/\/[\w-]+\/[\w-]+\/[\w-]+\/[12]$/.test(value || '') ? undefined : new Error('请选择 VSS 平台、视频源和设备'))
++  }
+   if (!value) {
+     channelForm.channelType == 0
+       ? callback(new Error(t('validate.enterStreamUrl', { protocol: 'RTSP' })))
+@@ -525,6 +536,7 @@
+ }
+ 
+ const channelTypeChange = (val) => {
++  if (val === 8 || channelForm.url?.startsWith('vss://')) channelForm.url = ''
+   if (val === 7) {
+     channelDialogVisible.value = false
+     nextTick(() => gb28181Dialog.value.open())
+@@ -583,6 +595,7 @@
+ }
+ 
+ const handleEditChannel = (row) => {
++  originalType.value = row.channelType
+   if (row.channelType === 2) {
+     onvifDialog.value.open(row)
+     return
+@@ -655,7 +668,7 @@
+       resetUrl: proxy.$route.path,
+       channelId: row.videoChannelId,
+       channelName: row.channelName,
+-      joinType: ([0, 2, 6, 7].includes(row.channelType)) ? 0 : -1
++      joinType: ([0, 2, 6, 7, 8].includes(row.channelType)) ? 0 : -1
+     }
+   })
+ }
